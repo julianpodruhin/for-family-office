@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Калькулятор сделки на вторичном рынке: OpenAI</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1c1c1c; --muted:#6b6b6b; --line:#e3e3df;
+          --c1:#2f6fdb; --c2:#d9622b; --c3:#9b59b6; --c4:#1f9d74; --c5:#8a8a8a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 32px 8px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  header p { margin:0; color:var(--muted); font-size:14px; max-width:980px; }
+  main { display:grid; grid-template-columns:360px 1fr; gap:20px; padding:16px 32px 32px; min-width:1100px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; }
+  .card h2 { font-size:15px; margin:0 0 10px; }
+  .group { margin-bottom:14px; padding-bottom:10px; border-bottom:1px dashed var(--line); }
+  .group:last-child { border-bottom:none; }
+  .group h3 { font-size:13px; margin:0 0 6px; display:flex; align-items:center; gap:6px; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  label { display:grid; grid-template-columns:1fr 70px; align-items:center; font-size:12.5px; color:#333; margin:4px 0; gap:8px; }
+  label span.v { text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+  input[type=range] { grid-column:1 / span 2; width:100%; margin:0 0 4px; }
+  .presets { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  button { border:1px solid var(--line); background:#fafafa; border-radius:6px; padding:6px 10px; font-size:12.5px; cursor:pointer; }
+  button:hover { background:#eef3ff; border-color:#c9d8f7; }
+  button.active { background:#2f6fdb; color:#fff; border-color:#2f6fdb; }
+  .right { display:grid; grid-template-rows:auto auto auto; gap:20px; }
+  canvas { width:100%; height:380px; display:block; }
+  table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  .neg { color:#c0392b; } .pos { color:#1e8449; }
+  .note { font-size:12px; color:var(--muted); margin-top:8px; line-height:1.45; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .kpi { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .kpi .t { font-size:12px; color:var(--muted); }
+  .kpi .n { font-size:20px; font-weight:700; margin-top:2px; }
+  .legend { display:flex; gap:16px; font-size:12.5px; margin-top:6px; flex-wrap:wrap; }
+  .legend span { display:flex; align-items:center; gap:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Калькулятор сделки на вторичном рынке: сколько инвестор получит с $1 млн экспозиции на OpenAI</h1>
+  <p>Сравнивает четыре маршрута: прямую покупку с согласия компании, SPV (1–3 уровня), покупку доли LP в фонде с прямой долей и публичный фонд с премией к NAV. Двигайте ползунки — график и таблица пересчитываются сразу. Прототип к кейсу 6 тестового задания; цифры по умолчанию — допущения, а не рыночные котировки.</p>
+</header>
+<main>
+  <section class="card" id="controls">
+    <h2>Параметры</h2>
+    <div class="presets">
+      <button data-preset="base" class="active">Базовый</button>
+      <button data-preset="bear">Пессимистичный</button>
+      <button data-preset="bull">Оптимистичный</button>
+    </div>
+    <div class="group">
+      <h3>Общие</h3>
+      <label>Оценка при входе, $ млрд <span class="v" id="v_entry"></span><input type="range" id="entry" min="500" max="2000" step="25"></label>
+      <label>Оценка при выходе, $ млрд <span class="v" id="v_exit"></span><input type="range" id="exit" min="300" max="4000" step="50"></label>
+      <label>Срок до выхода, лет <span class="v" id="v_years"></span><input type="range" id="years" min="1" max="7" step="0.5"></label>
+    </div>
+    <div class="group">
+      <h3><i class="dot" style="background:var(--c1)"></i>Прямая покупка (тендер)</h3>
+      <label>Издержки сделки, % <span class="v" id="v_dcost"></span><input type="range" id="dcost" min="0" max="3" step="0.1"></label>
+    </div>
+    <div class="group">
+      <h3><i class="dot" style="background:var(--c2)"></i>SPV</h3>
+      <label>Наценка продавца, % <span class="v" id="v_prem"></span><input type="range" id="prem" min="0" max="40" step="1"></label>
+      <label>Разовая комиссия, % <span class="v" id="v_up"></span><input type="range" id="up" min="0" max="10" step="0.5"></label>
+      <label>Управление, % в год <span class="v" id="v_mgmt"></span><input type="range" id="mgmt" min="0" max="4" step="0.25"></label>
+      <label>Carry, % <span class="v" id="v_carry"></span><input type="range" id="carry" min="0" max="30" step="1"></label>
+      <label>Уровней SPV <span class="v" id="v_layers"></span><input type="range" id="layers" min="1" max="3" step="1"></label>
+      <label>Риск ничтожности, % <span class="v" id="v_void"></span><input type="range" id="void" min="0" max="80" step="5"></label>
+    </div>
+    <div class="group">
+      <h3><i class="dot" style="background:var(--c3)"></i>Доля LP в фонде</h3>
+      <label>Скидка к NAV, % <span class="v" id="v_disc"></span><input type="range" id="disc" min="0" max="40" step="1"></label>
+      <label>Вес OpenAI в NAV, % <span class="v" id="v_lpw"></span><input type="range" id="lpw" min="5" max="80" step="1"></label>
+      <label>Оценка OpenAI в отчётах фонда, $ млрд <span class="v" id="v_mark"></span><input type="range" id="mark" min="300" max="1500" step="25"></label>
+      <label>Рост остального портфеля, x <span class="v" id="v_other"></span><input type="range" id="other" min="0.5" max="2" step="0.05"></label>
+    </div>
+    <div class="group">
+      <h3><i class="dot" style="background:var(--c4)"></i>Публичный фонд</h3>
+      <label>Премия к NAV, % <span class="v" id="v_cprem"></span><input type="range" id="cprem" min="-30" max="100" step="5"></label>
+      <label>Вес OpenAI в фонде, % <span class="v" id="v_cw"></span><input type="range" id="cw" min="1" max="30" step="1"></label>
+      <label>Расходы фонда, % в год <span class="v" id="v_er"></span><input type="range" id="er" min="0" max="4" step="0.25"></label>
+    </div>
+  </section>
+
+  <section class="right">
+    <div class="card">
+      <h2>Ключевые цифры при выбранной оценке выхода</h2>
+      <div class="kpis" id="kpis"></div>
+    </div>
+    <div class="card">
+      <h2>Мультипликатор на вложенные деньги при разных оценках OpenAI на выходе</h2>
+      <canvas id="chart" width="1200" height="380"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--c1)"></i>Прямая покупка</span>
+        <span><i class="dot" style="background:var(--c2)"></i>SPV (с учётом риска ничтожности)</span>
+        <span><i class="dot" style="background:var(--c3)"></i>Доля LP</span>
+        <span><i class="dot" style="background:var(--c4)"></i>Публичный фонд</span>
+        <span><i class="dot" style="background:var(--c5)"></i>Вертикаль — выбранная оценка выхода</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Сравнение маршрутов</h2>
+      <table id="tbl">
+        <thead><tr><th>Маршрут</th><th>Эффективная цена входа, $ млрд</th><th>Получит инвестор, $</th><th>Мультипликатор</th><th>IRR</th><th>Безубыточность: оценка выхода, $ млрд</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="note">Модель упрощённая. SPV: деньги после разовой комиссии покупают акции по цене входа × (1 + наценка) на каждом уровне; комиссия за управление берётся со вложенной суммы; carry — с прибыли на каждом уровне; результат умножается на (1 − риск ничтожности). Доля LP: инвестор платит NAV × (1 − скидка); OpenAI переоценивается от оценки в отчётах фонда к оценке выхода; управление 1,5% и carry 20% на уровне фонда. Публичный фонд: премия к NAV к выходу исчезает. Налоги не учтены.</div>
+    </div>
+  </section>
+</main>
+
+<script>
+const INV = 1_000_000;
+const presets = {
+  base: {entry:1250, exit:2000, years:2, dcost:0.5, prem:10, up:4, mgmt:2, carry:20, layers:1, void:25, disc:15, lpw:25, mark:850, other:1, cprem:30, cw:5, er:2.5},
+  bear: {entry:1250, exit:900,  years:3, dcost:0.5, prem:15, up:5, mgmt:2, carry:20, layers:2, void:50, disc:10, lpw:20, mark:850, other:0.8, cprem:50, cw:5, er:2.5},
+  bull: {entry:1250, exit:3000, years:2, dcost:0.5, prem:5,  up:3, mgmt:1.5, carry:20, layers:1, void:10, disc:20, lpw:35, mark:850, other:1.3, cprem:10, cw:8, er:1.5}
+};
+const fmt = {
+  entry:v=>v.toLocaleString('ru-RU'), exit:v=>v.toLocaleString('ru-RU'), years:v=>v,
+  dcost:v=>v.toFixed(1), prem:v=>v, up:v=>v.toFixed(1), mgmt:v=>v.toFixed(2), carry:v=>v, layers:v=>v, void:v=>v,
+  disc:v=>v, lpw:v=>v, mark:v=>v.toLocaleString('ru-RU'), other:v=>v.toFixed(2), cprem:v=>v, cw:v=>v, er:v=>v.toFixed(2)
+};
+const ids = Object.keys(presets.base);
+const el = id => document.getElementById(id);
+function p() { const o = {}; ids.forEach(id => o[id] = parseFloat(el(id).value)); return o; }
+
+function direct(X, s){ return INV*(1-s.dcost/100)*X/s.entry; }
+function spvRaw(X, s){
+  const L=s.layers, up=s.up/100, prem=s.prem/100;
+  const shares = INV*Math.pow(1-up,L)*X/(s.entry*Math.pow(1+prem,L));
+  let out = shares - INV*(s.mgmt/100)*s.years*L;
+  for(let i=0;i<L;i++) out = out - (s.carry/100)*Math.max(out-INV,0);
+  return Math.max(out,0);
+}
+function spv(X, s){ return spvRaw(X,s)*(1-s.void/100); }
+function lp(X, s){
+  const nav = INV/(1-s.disc/100), w=s.lpw/100;
+  const gross = nav*w*X/s.mark + nav*(1-w)*s.other - nav*0.015*s.years;
+  return Math.max(gross - 0.20*Math.max(gross-nav,0),0);
+}
+function listed(X, s){
+  const nav = INV/(1+s.cprem/100), w=s.cw/100;
+  return (nav*w*X/s.entry + nav*(1-w))*Math.pow(1-s.er/100,s.years);
+}
+const routes = [
+  {name:'Прямая покупка (тендер)', f:direct, c:'--c1', eff:s=>s.entry/(1-s.dcost/100)},
+  {name:'SPV', f:spv, c:'--c2', eff:s=>s.entry*Math.pow(1+s.prem/100,s.layers)/Math.pow(1-s.up/100,s.layers)},
+  {name:'Доля LP в фонде', f:lp, c:'--c3', eff:s=>s.mark*(1-s.disc/100)},
+  {name:'Публичный фонд', f:listed, c:'--c4', eff:s=>s.entry*(1+s.cprem/100)}
+];
+function breakeven(f, s){
+  let lo=1, hi=20000;
+  if (f(hi,s) < INV) return null;
+  for(let i=0;i<80;i++){ const m=(lo+hi)/2; if (f(m,s) >= INV) hi=m; else lo=m; }
+  return hi;
+}
+const money = v => '$' + Math.round(v).toLocaleString('ru-RU');
+const irr = (v,y) => v<=0 ? -100 : (Math.pow(v/INV,1/y)-1)*100;
+const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function render(){
+  const s = p();
+  ids.forEach(id => el('v_'+id).textContent = fmt[id](s[id]));
+  // table
+  const tb = document.querySelector('#tbl tbody'); tb.innerHTML='';
+  const vals = routes.map(r => r.f(s.exit, s));
+  routes.forEach((r,i) => {
+    const v = vals[i], m = v/INV, ir = irr(v, s.years), be = breakeven(r.f, s);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><i class="dot" style="background:var(${r.c})"></i> ${r.name}</td>
+      <td>${Math.round(r.eff(s)).toLocaleString('ru-RU')}</td>
+      <td>${money(v)}</td>
+      <td class="${m>=1?'pos':'neg'}">${m.toFixed(2)}x</td>
+      <td class="${ir>=0?'pos':'neg'}">${ir.toFixed(1)}%</td>
+      <td>${be ? Math.round(be).toLocaleString('ru-RU') : 'не достигается'}</td>`;
+    tb.appendChild(tr);
+  });
+  // kpis
+  const best = vals.indexOf(Math.max(...vals));
+  const gap = vals[0]-vals[1];
+  el('kpis').innerHTML = `
+    <div class="kpi"><div class="t">Лучший маршрут</div><div class="n" style="font-size:16px">${routes[best].name}</div></div>
+    <div class="kpi"><div class="t">Прямая покупка получит</div><div class="n">${money(vals[0])}</div></div>
+    <div class="kpi"><div class="t">Потеря на SPV против прямой покупки</div><div class="n ${gap>0?'neg':'pos'}">${money(gap)}</div></div>
+    <div class="kpi"><div class="t">Рост OpenAI от входа до выхода</div><div class="n">${(s.exit/s.entry).toFixed(2)}x</div></div>`;
+  draw(s);
+}
+
+function draw(s){
+  const cv = el('chart'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height, padL=60, padR=20, padT=20, padB=44;
+  ctx.clearRect(0,0,W,H);
+  const xs = []; for(let x=300; x<=4000; x+=25) xs.push(x);
+  const series = routes.map(r => xs.map(x => r.f(x,s)/INV));
+  const ymax = Math.max(3, Math.ceil(Math.max(...series.flat())*2)/2);
+  const X = v => padL + (v-300)/(4000-300)*(W-padL-padR);
+  const Y = v => padT + (1 - v/ymax)*(H-padT-padB);
+  ctx.font = '12px -apple-system,Segoe UI,Arial'; ctx.fillStyle='#6b6b6b'; ctx.strokeStyle='#e3e3df'; ctx.lineWidth=1;
+  for(let y=0; y<=ymax+1e-9; y+=0.5){
+    ctx.beginPath(); ctx.moveTo(padL,Y(y)); ctx.lineTo(W-padR,Y(y)); ctx.stroke();
+    ctx.fillText(y.toFixed(1)+'x', 14, Y(y)+4);
+  }
+  for(let x=500; x<=4000; x+=500){
+    const lab='$'+(x/1000).toFixed(1)+' трлн', w=ctx.measureText(lab).width;
+    ctx.fillText(lab, Math.min(X(x)-w/2, W-padR-w), H-padB+18);
+  }
+  ctx.fillText('Оценка OpenAI при выходе', W/2-70, H-6);
+  // 1x line
+  ctx.strokeStyle='#999'; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(padL,Y(1)); ctx.lineTo(W-padR,Y(1)); ctx.stroke();
+  ctx.fillStyle='#555'; ctx.fillText('1,0x — вернуть вложенное', W-padR-170, Y(1)-6);
+  // entry & exit markers
+  ctx.strokeStyle=cssv('--c5'); ctx.beginPath(); ctx.moveTo(X(s.exit),padT); ctx.lineTo(X(s.exit),H-padB); ctx.stroke();
+  ctx.setLineDash([]);
+  series.forEach((ser,i) => {
+    ctx.strokeStyle = cssv(routes[i].c); ctx.lineWidth = 2.5; ctx.beginPath();
+    ser.forEach((v,j) => { const px=X(xs[j]), py=Y(Math.min(v,ymax)); j?ctx.lineTo(px,py):ctx.moveTo(px,py); });
+    ctx.stroke();
+    const v = routes[i].f(s.exit,s)/INV;
+    ctx.fillStyle = cssv(routes[i].c); ctx.beginPath(); ctx.arc(X(s.exit), Y(Math.min(v,ymax)), 4.5, 0, Math.PI*2); ctx.fill();
+  });
+}
+
+function apply(name){
+  const pr = presets[name]; ids.forEach(id => el(id).value = pr[id]);
+  document.querySelectorAll('.presets button').forEach(b => b.classList.toggle('active', b.dataset.preset===name));
+  render();
+}
+ids.forEach(id => el(id).addEventListener('input', () => { document.querySelectorAll('.presets button').forEach(b=>b.classList.remove('active')); render(); }));
+document.querySelectorAll('.presets button').forEach(b => b.addEventListener('click', () => apply(b.dataset.preset)));
+apply('base');
+</script>
+</body>
+</html>
